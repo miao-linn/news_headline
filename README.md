@@ -607,7 +607,3 @@ GET /api/news/list?categoryId=1&page=1&pageSize=10
 ```bash
 uv run uvicorn main:app --reload --app-dir src --port 8001
 ```
-
-## 说明
-
-本项目用于学习与实践。前端基于开源模板二次开发，感谢原作者。
