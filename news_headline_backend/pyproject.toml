@@ -1,0 +1,19 @@
+[project]
+name = "news_headline_backend"
+version = "0.1.0"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "aiomysql>=0.3.2",
+    "bcrypt==4.0.1",
+    "cryptography",
+    "fastapi[all]>=0.165.0",
+    "passlib[bcrypt]==1.7.4",
+    "redis>=8.2.0",
+    "sqlalchemy[asyncio]>=2.1.9",
+    "uvicorn[standard]>=0.54.0",
+]
+
+[tool.uv]
+# 不是要发布的库，不需要把项目本身构建安装进 .venv
+package = false

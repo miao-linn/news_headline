@@ -1,0 +1,16 @@
+﻿# ===== Python =====
+__pycache__/
+*.py[cod]
+.venv/
+
+# ===== Node / Vite =====
+node_modules/
+dist/
+
+# ===== 环境变量（以后用 .env 存密码时防止误提交）=====
+.env
+.env.*
+!.env.example
+
+# ===== 编辑器 =====
+.vscode/
