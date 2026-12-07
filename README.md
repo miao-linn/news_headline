@@ -67,7 +67,10 @@ news_headline/
 ├── news_headline_backend/              # FastAPI 后端
 │   ├── src/
 │   │   ├── main.py                     # 应用入口：创建 app、注册 CORS / 路由 / 异常处理
-│   │   ├── config/                     # 数据库、Redis 连接配置
+│   │   ├── config/                     # 配置层
+│   │   │   ├── settings.py             # 从 .env 读取所有配置（pydantic-settings）
+│   │   │   ├── db_conf.py              # 数据库引擎、会话、依赖注入
+│   │   │   └── cache_config.py         # Redis 客户端与缓存读写
 │   │   ├── models/                     # SQLAlchemy ORM 模型
 │   │   ├── schemas/                    # Pydantic 请求 / 响应模型
 │   │   ├── crud/                       # 数据访问层
@@ -75,7 +78,8 @@ news_headline/
 │   │   ├── cache/                      # 新闻缓存读写
 │   │   └── utils/                      # 鉴权、密码加密、统一响应、异常处理
 │   ├── pyproject.toml                  # 依赖声明
-│   └── uv.lock                         # 依赖锁定文件
+│   ├── uv.lock                         # 依赖锁定文件
+│   └── .env.example                    # 环境变量模板（复制为 .env 后填真实值）
 │
 ├── news_headline_fontend/              # Vue 3 + Vite 前端
 │   ├── src/
@@ -88,10 +92,10 @@ news_headline/
 │   │   ├── components/                 # NewsItem、TabBar 等公共组件
 │   │   ├── views/                      # Home / Category / NewsDetail / Favorite / History /
 │   │   │                               # My / Profile / Settings / Login / Register / AIChat
-│   │   └── assets/
 │   ├── index.html
 │   ├── vite.config.js
-│   └── package.json
+│   ├── package.json
+│   └── .env.example                    # 环境变量模板（复制为 .env.local 后填真实值）
 │
 ├── database.sql                        # 建库建表 + 初始数据（分类、新闻、测试账号）
 ├── .gitignore
@@ -129,7 +133,23 @@ redis-cli ping
 # 返回 PONG 即正常
 ```
 
-### 3. 启动后端
+### 3. 配置环境变量
+
+后端和前端都通过 `.env` 文件读取配置，**真实密码 / API Key 只放在本地 `.env`，不会提交到仓库**。仓库里只有模板 `.env.example`。
+
+```bash
+# 后端
+cd news_headline_backend
+copy .env.example .env            # macOS / Linux: cp .env.example .env
+
+# 前端
+cd ../news_headline_fontend
+copy .env.example .env.local      # macOS / Linux: cp .env.example .env.local
+```
+
+然后编辑这两个文件，把 `DB_PASSWORD` 和 `VITE_AI_API_KEY` 改成自己的值。
+
+### 4. 启动后端
 
 ```bash
 cd news_headline_backend
@@ -149,7 +169,7 @@ uv run uvicorn main:app --reload --app-dir src
 - Swagger UI：<http://127.0.0.1:8000/docs>（可直接在页面上调试接口）
 - ReDoc：<http://127.0.0.1:8000/redoc>
 
-### 4. 启动前端
+### 5. 启动前端
 
 ```bash
 cd news_headline_fontend
@@ -157,7 +177,7 @@ npm install
 npm run dev
 ```
 
-打开终端提示的地址（默认 <http://localhost:5173>）。前端默认请求 `http://127.0.0.1:8000`，如果后端地址不同，修改 `src/config/api.js`。
+打开终端提示的地址（默认 <http://localhost:5173>）。后端地址来自 `.env.local` 的 `VITE_API_BASE_URL`，默认 `http://127.0.0.1:8000`。
 
 生产构建：
 
@@ -168,50 +188,105 @@ npm run preview   # 本地预览构建结果
 
 ## 配置说明
 
-### 数据库
+### 后端
 
-`news_headline_backend/src/config/db_conf.py`：
+配置集中在 `news_headline_backend/src/config/settings.py`，值从 `news_headline_backend/.env` 读取（`.env` 已被 `.gitignore` 忽略）。
+
+`settings.py`：
 
 ```python
-your_username = 'your_username'
-your_password = 'your_password'
+BASE_DIR = Path(__file__).resolve().parents[2]   # 指向 news_headline_backend/
 
-async_engine = create_async_engine(
-    f'mysql+aiomysql://{your_username}:{your_password}@localhost:3306/news_app?charset=utf8mb4',
-    echo=False,
-    pool_size=10,
-    max_overflow=20,
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=BASE_DIR / '.env',
+        env_file_encoding='utf-8',
+        extra='ignore',
+    )
+
+    db_host: str = 'localhost'
+    db_port: int = 3306
+    db_user: str = 'root'
+    db_password: str = ''
+    db_name: str = 'news_app'
+
+    redis_host: str = 'localhost'
+    redis_port: int = 6379
+    redis_db: int = 0
+
+    @property
+    def database_url(self) -> str:
+        password = quote_plus(self.db_password)   # 密码含 @ : / 时自动转义
+        return f'mysql+aiomysql://{self.db_user}:{password}@{self.db_host}:{self.db_port}/{self.db_name}?charset=utf8mb4'
+
+
+settings = Settings()
+```
+
+`.env`（从 `.env.example` 复制）：
+
+```env
+DB_HOST=localhost
+DB_PORT=3306
+DB_USER=root
+DB_PASSWORD=your_password
+DB_NAME=news_app
+
+REDIS_HOST=localhost
+REDIS_PORT=6379
+REDIS_DB=0
+```
+
+`db_conf.py` 与 `cache_config.py` 都直接引用 `settings`：
+
+```python
+from config.settings import settings
+
+async_engine = create_async_engine(settings.database_url, echo=False, pool_size=10, max_overflow=20)
+
+redis_client = redis.Redis(
+    host=settings.redis_host,
+    port=settings.redis_port,
+    db=settings.redis_db,
+    decode_responses=True,
+    socket_connect_timeout=2,
+    socket_timeout=2,
+    retry=Retry(NoBackoff(), 0),   # Redis 不可用时立刻降级查库，不卡几十秒
 )
 ```
 
-- `localhost`：数据库在本机时不需要改。
-- 需要改的场景：数据库跑在 Docker 容器（用容器名或宿主机 IP）、远程服务器（填服务器地址）、或本机 `localhost` 被解析成 IPv6 `::1` 而 MySQL 只监听 IPv4（改成 `127.0.0.1`）。
-- ⚠️ 不要把自己的真实密码提交到仓库：提交前确认 `git status` 里没有 `db_conf.py` 的改动，仓库版本请保持 `your_username` / `your_password` 占位符。
-
-### Redis
-
-`news_headline_backend/src/config/cache_config.py`：
-
-```python
-REDIS_HOST = 'localhost'
-REDIS_PORT = 6379
-REDIS_DB = 0
-```
+- `.env` 里没配的项会用代码里的默认值。
+- `localhost`：MySQL / Redis 在本机时不需要改。若 `localhost` 被解析成 IPv6 `::1` 而服务只监听 IPv4，改成 `127.0.0.1`。
+- 密码含 `@`、`:`、`/`、`#` 等字符时**不需要手动转义**，`settings.database_url` 已用 `quote_plus` 处理。
+- ⚠️ 不要把 `.env` 提交到仓库；仓库里只保留 `.env.example`。
 
 ### 前端
 
-`news_headline_fontend/src/config/api.js`：
+`news_headline_fontend/.env.local`（Vite 的约定：本地私密配置放 `.env.local`，已被忽略）：
+
+```env
+VITE_API_BASE_URL=http://127.0.0.1:8000
+VITE_AI_API_ENDPOINT=https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions
+VITE_AI_API_KEY=sk-xxxxxxxx
+VITE_AI_MODEL=qwen-plus
+```
+
+`src/config/api.js` 读取这些变量：
 
 ```javascript
 export const apiConfig = {
-  baseURL: 'http://127.0.0.1:8000',   // 后端地址
+  baseURL: import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000',
 }
 
 export const aiChatConfig = {
-  apiEndpoint: 'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions',
-  apiKey: 'your api key',             // 填入自己的 Key，不要提交真实 Key
+  apiEndpoint: import.meta.env.VITE_AI_API_ENDPOINT || 'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions',
+  apiKey: import.meta.env.VITE_AI_API_KEY || '',
+  model: import.meta.env.VITE_AI_MODEL || 'qwen-plus',
 }
 ```
+
+> ⚠️ **`VITE_` 开头的变量会被打包进前端 JS，浏览器里任何人都能看到。** 前端不能保存真正的机密（比如数据库密码、服务端密钥）。AI Key 放在前端只是因为本站直接由浏览器调用大模型接口；如果要真正保密，需要由后端中转请求。
 
 ## API 文档
 
@@ -590,15 +665,15 @@ GET /api/news/list?categoryId=1&page=1&pageSize=10
 
 **连接 MySQL 报 `Can't connect to MySQL server`**
 
-确认 MySQL 已启动、端口 3306 可访问、`db_conf.py` 中的用户名密码正确，并已执行过 `database.sql`。
+确认 MySQL 已启动、端口 3306 可访问，并检查 `news_headline_backend/.env` 里的 `DB_USER` / `DB_PASSWORD` 是否正确，以及是否已执行过 `database.sql`。
 
 **Redis 连接失败 / 接口变慢**
 
-确认 Redis 已启动（`redis-cli ping`）。缓存连接失败不会导致接口报错，只会退化为直接查库。
+确认 Redis 已启动（`redis-cli ping` 返回 PONG），并检查 `.env` 里的 `REDIS_HOST` / `REDIS_PORT`。缓存不可用时接口不会报错，会降级为直接查库（已在客户端设置 2 秒超时，不会长时间卡住）。
 
 **前端请求跨域失败**
 
-后端 `main.py` 已开启 `CORSMiddleware` 且 `allow_origins=["*"]`，一般不会跨域。若自行加代理或换端口，请同步修改 `src/config/api.js` 的 `baseURL`。
+后端 `main.py` 只放行了 `http://localhost:5173` 和 `http://127.0.0.1:5173`。如果 Vite 因端口占用换了端口（如 5174），把新地址加进 `main.py` 的 `origins` 列表。
 
 **端口 8000 已被占用**
 

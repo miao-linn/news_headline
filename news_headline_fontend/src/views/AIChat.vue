@@ -77,9 +77,9 @@ const formatMessage = (content) => {
 const sendMessage = async () => {
   if (!userInput.value.trim() || isLoading.value) return;
   
-  // 检查API设置
-  if (!apiKey.value || apiKey.value === 'your-api-key-here') {
-    showToast('API Key未配置，请联系管理员');
+  // 检查API设置：apiKey 为空说明 .env.local 里的 VITE_AI_API_KEY 还没填
+  if (!apiKey.value) {
+    showToast('请先在 .env.local 中配置 VITE_AI_API_KEY');
     return;
   }
   

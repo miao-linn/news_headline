@@ -2,19 +2,21 @@ import json
 from typing import Any
 
 import redis.asyncio as redis
+from redis.backoff import NoBackoff
+from redis.asyncio.retry import Retry
 
-
-REDIS_HOST = 'localhost'
-REDIS_PORT = 6379
-REDIS_DB = 0
+from config.settings import settings
 
 
 # 创建 Redis 对象
 redis_client = redis.Redis(
-    host=REDIS_HOST,    # Redis 主机名
-    port=REDIS_PORT,    # Redis 端口号
-    db=REDIS_DB,        # Redis 数据库编号
-    decode_responses=True   # 是否将字节数据解码为字符串
+    host=settings.redis_host,   # Redis 主机名
+    port=settings.redis_port,   # Redis 端口号
+    db=settings.redis_db,       # Redis 数据库编号
+    decode_responses=True,  # 是否将字节数据解码为字符串
+    socket_connect_timeout=2,   # 连接超时（秒）
+    socket_timeout=2,           # 读写超时（秒）
+    retry=Retry(NoBackoff(), 0) # 不重试：Redis 挂了立刻降级查库，避免每个请求卡几十秒
 )
 
 

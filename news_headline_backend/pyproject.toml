@@ -9,6 +9,7 @@ dependencies = [
     "cryptography",
     "fastapi[all]>=0.165.0",
     "passlib[bcrypt]==1.7.4",
+    "pydantic-settings>=2.16.3",
     "redis>=8.2.0",
     "sqlalchemy[asyncio]>=2.1.9",
     "uvicorn[standard]>=0.54.0",
