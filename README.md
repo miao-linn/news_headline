@@ -22,22 +22,22 @@
 
 ### 前端
 
-- **新闻浏览**：首页推荐、分类切换、详情阅读（Markdown 渲染 + DOMPurify 防 XSS）
-- **用户系统**：注册、登录、个人资料修改、修改密码
+- **新闻浏览**：首页推荐、分类切换、详情阅读（Markdown 渲染 + DOMPurify）
+- **用户系统**：注册、登录、修改资料、修改密码
 - **收藏**：收藏 / 取消收藏、收藏列表分页
-- **浏览历史**：进入详情页自动记录、列表分页、单条删除、一键清空
-- **AI 对话**：调用兼容 OpenAI 格式的大模型接口，支持多轮对话
-- **个性化**：中英文切换（zh-CN / en-US）、明暗主题切换，用户状态本地持久化
+- **浏览历史**：详情页自动记录、列表分页、单条删除、清空
+- **AI 对话**：兼容 OpenAI 格式的大模型接口，支持多轮对话
+- **个性化**：中英文切换、明暗主题、登录状态本地持久化
 
 ### 后端
 
-- 用户注册 / 登录，基于 Token 的认证（有效期 7 天）
-- 密码使用 bcrypt 哈希存储，不落明文
+- 用户注册 / 登录，Token 认证（有效期 7 天）
+- 密码 bcrypt 哈希存储
 - 新闻分类、列表（分页 + 分类筛选）、详情、相关推荐
-- 浏览量原子自增（数据库层面 `views = views + 1`，并发安全）
-- 收藏与浏览历史的增删查、清空
-- Redis 热点数据缓存，降低数据库压力
-- 统一响应结构 + 四层全局异常处理
+- 浏览量数据库层面原子自增
+- 收藏与浏览历史的增删查
+- Redis 缓存热点数据
+- 统一响应结构 + 全局异常处理
 
 ## 技术栈
 
@@ -112,7 +112,75 @@ news_headline/
 | uv | 最新版 | Python 包管理器，按 `uv.lock` 还原依赖 |
 | Node.js | >= 20.19 | Vite 7 的要求 |
 | MySQL | 8.x | 数据库 |
-| Redis | 6.x 及以上 | 缓存；Windows 可用 [Memurai](https://www.memurai.com/) 或 [tporadowski/redis](https://github.com/tporadowski/redis/releases) |
+| Redis | 6.x 及以上 | 缓存 |
+
+#### 安装 Python / uv / Node.js
+
+```bash
+# uv（会按 .python-version 使用 Python 3.12）
+pip install uv          # 或 winget install astral-sh.uv
+
+# Node.js 20+：从 https://nodejs.org 下载安装，或
+winget install OpenJS.NodeJS.LTS
+```
+
+验证：
+
+```bash
+python --version    # 3.12.x
+uv --version
+node --version      # v20 或更高
+npm --version
+```
+
+#### 安装 MySQL（二选一）
+
+**方式 A：本机安装**
+
+从 <https://dev.mysql.com/downloads/installer/> 下载安装，安装时记住 root 密码。
+
+**方式 B：Docker**
+
+```bash
+docker run -d ^
+  --name mysql ^
+  --restart unless-stopped ^
+  -p 3306:3306 ^
+  -e MYSQL_ROOT_PASSWORD=你的密码 ^
+  -v mysql-data:/var/lib/mysql ^
+  mysql:8.0 ^
+  --character-set-server=utf8mb4 ^
+  --collation-server=utf8mb4_unicode_ci
+```
+
+> 上面是 Windows CMD 的换行写法（`^`）。PowerShell 里用反引号 `` ` ``，或直接写成一行。
+
+#### 安装 Redis（二选一）
+
+**方式 A：Docker**
+
+```bash
+docker run -d ^
+  --name redis ^
+  --restart unless-stopped ^
+  -p 6379:6379 ^
+  -v redis-data:/data ^
+  redis:7.2-alpine ^
+  redis-server --appendonly yes
+```
+
+**方式 B：本机安装**
+
+Windows 可用 [Memurai](https://www.memurai.com/) 或 [tporadowski/redis](https://github.com/tporadowski/redis/releases)；macOS `brew install redis`；Linux `sudo apt install redis-server`。
+
+验证是否可用：
+
+```bash
+redis-cli ping
+# 返回 PONG 即正常
+# 也可以用容器里的客户端：
+docker exec -it redis redis-cli ping
+```
 
 ### 1. 初始化数据库
 
@@ -124,14 +192,17 @@ mysql -u root -p < database.sql
 
 脚本会创建 6 张表，并写入新闻分类、示例新闻和一个测试账号。
 
+> **中文乱码**：`database.sql` 是 UTF-8，Windows 控制台为 GBK 时中文会存错。导入时加 `--default-character-set=utf8mb4`：
+>
+> ```bash
+> mysql -u root -p --default-character-set=utf8mb4 < database.sql
+> ```
+>
+> 图形工具导入时把连接编码选为 `utf8mb4`。
+
 ### 2. 启动 Redis
 
-确保本机 Redis 已启动，默认地址 `localhost:6379`。可用以下命令验证：
-
-```bash
-redis-cli ping
-# 返回 PONG 即正常
-```
+见上面「安装 Redis」。确认 `localhost:6379` 可连即可，后端会自动连接。
 
 ### 3. 配置环境变量
 
@@ -161,7 +232,7 @@ uv sync
 uv run uvicorn main:app --reload --app-dir src
 ```
 
-> **`--app-dir src` 不能省略**：`main.py` 里使用的是 `from routers import ...`、`from utils...` 这类顶层导入，必须把 `src/` 加入模块搜索路径。等价做法是 `cd src` 后再执行 `uv run uvicorn main:app --reload`。
+> `--app-dir src` 不能省略。`main.py` 用的是 `from routers import ...` 这类顶层导入，需要把 `src/` 加入模块搜索路径。也可以先 `cd src` 再启动。
 
 启动成功后：
 
@@ -190,39 +261,18 @@ npm run preview   # 本地预览构建结果
 
 ### 后端
 
-配置集中在 `news_headline_backend/src/config/settings.py`，值从 `news_headline_backend/.env` 读取（`.env` 已被 `.gitignore` 忽略）。
+配置项集中在 `news_headline_backend/src/config/settings.py`，由 `pydantic-settings` 从 `.env` 读取：
 
-`settings.py`：
-
-```python
-BASE_DIR = Path(__file__).resolve().parents[2]   # 指向 news_headline_backend/
-
-
-class Settings(BaseSettings):
-    model_config = SettingsConfigDict(
-        env_file=BASE_DIR / '.env',
-        env_file_encoding='utf-8',
-        extra='ignore',
-    )
-
-    db_host: str = 'localhost'
-    db_port: int = 3306
-    db_user: str = 'root'
-    db_password: str = ''
-    db_name: str = 'news_app'
-
-    redis_host: str = 'localhost'
-    redis_port: int = 6379
-    redis_db: int = 0
-
-    @property
-    def database_url(self) -> str:
-        password = quote_plus(self.db_password)   # 密码含 @ : / 时自动转义
-        return f'mysql+aiomysql://{self.db_user}:{password}@{self.db_host}:{self.db_port}/{self.db_name}?charset=utf8mb4'
-
-
-settings = Settings()
-```
+| 变量 | 默认值 | 说明 |
+| --- | --- | --- |
+| `DB_HOST` | `localhost` | 数据库地址 |
+| `DB_PORT` | `3306` | 数据库端口 |
+| `DB_USER` | `root` | 数据库用户 |
+| `DB_PASSWORD` | 空 | 必填 |
+| `DB_NAME` | `news_app` | 数据库名 |
+| `REDIS_HOST` | `localhost` | Redis 地址 |
+| `REDIS_PORT` | `6379` | Redis 端口 |
+| `REDIS_DB` | `0` | Redis 库号 |
 
 `.env`（从 `.env.example` 复制）：
 
@@ -238,32 +288,16 @@ REDIS_PORT=6379
 REDIS_DB=0
 ```
 
-`db_conf.py` 与 `cache_config.py` 都直接引用 `settings`：
+说明：
 
-```python
-from config.settings import settings
-
-async_engine = create_async_engine(settings.database_url, echo=False, pool_size=10, max_overflow=20)
-
-redis_client = redis.Redis(
-    host=settings.redis_host,
-    port=settings.redis_port,
-    db=settings.redis_db,
-    decode_responses=True,
-    socket_connect_timeout=2,
-    socket_timeout=2,
-    retry=Retry(NoBackoff(), 0),   # Redis 不可用时立刻降级查库，不卡几十秒
-)
-```
-
-- `.env` 里没配的项会用代码里的默认值。
-- `localhost`：MySQL / Redis 在本机时不需要改。若 `localhost` 被解析成 IPv6 `::1` 而服务只监听 IPv4，改成 `127.0.0.1`。
-- 密码含 `@`、`:`、`/`、`#` 等字符时**不需要手动转义**，`settings.database_url` 已用 `quote_plus` 处理。
-- ⚠️ 不要把 `.env` 提交到仓库；仓库里只保留 `.env.example`。
+- 未在 `.env` 中配置的项使用上表默认值。
+- 密码含 `@`、`:`、`/`、`#` 等字符时不需要手动转义，`database_url` 会用 `quote()` 编码。
+- MySQL / Redis 在本机时保持 `localhost` 即可；若 `localhost` 被解析成 IPv6 `::1` 而服务只监听 IPv4，改成 `127.0.0.1`。
+- `.env` 不提交，仓库里只有 `.env.example`。
 
 ### 前端
 
-`news_headline_fontend/.env.local`（Vite 的约定：本地私密配置放 `.env.local`，已被忽略）：
+`news_headline_fontend/.env.local`（Vite 的本地配置文件，已被 `.gitignore` 忽略）：
 
 ```env
 VITE_API_BASE_URL=http://127.0.0.1:8000
@@ -272,21 +306,7 @@ VITE_AI_API_KEY=sk-xxxxxxxx
 VITE_AI_MODEL=qwen-plus
 ```
 
-`src/config/api.js` 读取这些变量：
-
-```javascript
-export const apiConfig = {
-  baseURL: import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000',
-}
-
-export const aiChatConfig = {
-  apiEndpoint: import.meta.env.VITE_AI_API_ENDPOINT || 'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions',
-  apiKey: import.meta.env.VITE_AI_API_KEY || '',
-  model: import.meta.env.VITE_AI_MODEL || 'qwen-plus',
-}
-```
-
-> ⚠️ **`VITE_` 开头的变量会被打包进前端 JS，浏览器里任何人都能看到。** 前端不能保存真正的机密（比如数据库密码、服务端密钥）。AI Key 放在前端只是因为本站直接由浏览器调用大模型接口；如果要真正保密，需要由后端中转请求。
+前端通过 `src/config/api.js` 读取这些变量。注意 `VITE_` 开头的变量会被打包进 JS，浏览器里可见，不要放数据库密码这类真正的机密。
 
 ## API 文档
 
@@ -639,23 +659,22 @@ GET /api/news/list?categoryId=1&page=1&pageSize=10
 | 新闻详情 | `news:detail:{新闻ID}` | 30 分钟（1800s） |
 | 相关推荐 | `news:related:{新闻ID}:{分类ID}` | 30 分钟（1800s） |
 
-策略说明：
+策略：
 
 - 读多写少的数据优先走缓存，未命中再查库并回写。
-- 采用**缓存失效**而不是主动更新，数据变更后让旧缓存自然过期。
-- 不同数据类型设置不同 TTL，避免大量 Key 同时失效造成缓存雪崩。
-- 缓存不可用时只打印日志、不阻断主流程（降级为直接查库）。
+- 采用缓存失效而非主动更新，数据变更后等旧缓存自然过期。
+- 不同类型设置不同 TTL，避免大量 Key 同时失效。
 
 ## 异常处理
 
-`utils/exception.py` + `utils/exception_handlers.py` 注册了四层处理器，从具体到通用依次捕获：
+四层处理器，从具体到通用：
 
-1. `HTTPException`：业务主动抛出（如 404 新闻不存在、401 无效令牌）
+1. `HTTPException`：业务主动抛出（404 新闻不存在、401 无效令牌等）
 2. `IntegrityError`：数据库约束错误（用户名重复、外键不存在等）→ 400
 3. `SQLAlchemyError`：其他数据库错误 → 500
 4. `Exception`：兜底 → 500
 
-错误响应同样是 `{code, message, data}` 结构，`code` 与 HTTP 状态码一致。`DEBUG_MODE = True` 时 `data` 里会附带异常类型、详细信息和堆栈，方便调试；**部署到生产环境前应改为 `False`**，避免泄露内部细节。
+错误响应同样是 `{code, message, data}`，`code` 与 HTTP 状态码一致。`utils/exception.py` 中 `DEBUG_MODE = True` 时 `data` 会带上异常详情和堆栈，**上线前应改为 `False`**。
 
 ## 常见问题
 
