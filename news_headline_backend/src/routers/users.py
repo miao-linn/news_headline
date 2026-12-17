@@ -95,5 +95,5 @@ async def update_password(password_data: UserUpdatePasswordRequest,
                           db_session: AsyncSession = Depends(get_db_session)):
     is_pwd_update = await users.update_password(db_session, user, password_data)
     if not is_pwd_update:
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="修改密码失败")
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="修改密码失败")
     return success_response(message="修改密码成功")
